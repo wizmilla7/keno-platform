@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fast Keno Platform</title>
+    <style>
+        :root { --dark: #121824; --card: #1e293b; --green: #10b981; --accent: #3b82f6; --text: #f8fafc; }
+        body { font-family: system-ui, sans-serif; background: var(--dark); color: var(--text); margin: 0; padding: 20px; display: flex; flex-direction: column; align-items: center; }
+        .app-container { width: 100%; max-width: 500px; background: var(--card); border-radius: 16px; padding: 20px; box-sizing: border-box; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+        .header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #334155; padding-bottom: 15px; margin-bottom: 20px; }
+        .balance-box { background: #0f172a; padding: 8px 16px; border-radius: 8px; font-weight: bold; color: var(--green); }
+        .grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 6px; margin-bottom: 20px; }
+        .cell { aspect-ratio: 1; background: #334155; border: none; border-radius: 6px; color: white; font-weight: bold; font-size: 14px; cursor: pointer; transition: all 0.15s; }
+        .cell.selected { background: var(--accent); transform: scale(0.95); }
+        .cell.hit { background: var(--green) !important; color: black; box-shadow: 0 0 10px var(--green); }
+        .cell.miss { background: #ef4444; }
+        .controls { display: flex; flex-direction: column; gap: 12px; }
+        input, select, button { width: 100%; padding: 12px; border-radius: 8px; border: 1px solid #475569; background: #0f172a; color: white; font-size: 16px; box-sizing: border-box; }
+        button.bet-btn { background: var(--green); color: #0f172a; font-weight: bold; border: none; cursor: pointer; font-size: 18px; }
+        button:disabled { opacity: 0.5; cursor: not-allowed; }
+        .payment-section { margin-top: 20px; border-top: 1px solid #334155; padding-top: 20px; }
+        .status-msg { margin-top: 15px; padding: 10px; border-radius: 6px; background: #0f172a; text-align: center; font-size: 14px; min-height: 20px; }
+    </style>
+</head>
+<body>
+
+<div class="app-container">
+    <div class="header">
+        <div>
+            <h3 style="margin:0;">FAST KENO</h3>
+            <small id="user-phone">Account: 0911223344</small>
+        </div>
+        <div class="balance-box" id="balance-display">ETB 500.00</div>
+    </div>
+
+    <div class="grid" id="keno-grid"></div>
+
+    <div class="controls">
+        <div>
+            <label style="font-size:12px; color:#94a3b8;">Bet Amount (ETB)</label>
+            <input type="number" id="bet-amount" value="10" min="1">
+        </div>
+        <button class="bet-btn" id="play-btn" onclick="executeBet()">PLACE BET</button>
+    </div>
+
+    <div class="status-msg" id="status-display">Choose exactly 10 numbers to start.</div>
+
+    <!-- Payments Panel -->
+    <div class="payment-section">
+        <h4 style="margin: 0 0 10px 0;">Instant Wallet Top-Up</h4>
+        <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+            <input type="number" id="deposit-amount" placeholder="Amount (ETB)" style="flex: 2;">
+            <select id="payment-provider" style="flex: 1;">
+                <option value="TELEBIRR">Telebirr</option>
+                <option value="CBE_BIRR">CBE Birr</option>
+            </select>
+        </div>
+        <button onclick="triggerDeposit()" style="background: var(--accent); border: none; font-weight: bold;">Initialize Deposit</button>
+    </div>
+</div>
+
+<script>
+    const serverUrl = "http://localhost:5000";
+    const phone = "0911223344";
+    let selectedNumbers = [];
+
+    // Construct 1-80 Interactive Grid Map
+    const grid = document.getElementById('keno-grid');
+    for (let i = 1; i <= 80; i++) {
+        const btn = document.createElement('button');
+        btn.className = 'cell';
+        btn.innerText = i;
+        btn.onclick = () => toggleNumber(i, btn);
+        grid.appendChild(btn);
+    }
+
+    function toggleNumber(num, element) {
+        // Reset old visual indicators if a previous game round was active
+        if(document.querySelector('.hit') || document.querySelector('.miss')) resetGridVisuals();
+
+        if (selectedNumbers.includes(num)) {
+            selectedNumbers = selectedNumbers.filter(n => n !== num);
+            element.classList.remove('selected');
+        } else if (selectedNumbers.length < 10) {
+            selectedNumbers.push(num);
+            element.classList.add('selected');
+        }
+    }
+
+    function resetGridVisuals() {
+        document.querySelectorAll('.cell').forEach(cell => {
+            cell.classList.remove('hit', 'miss');
+        });
+    }
+
+    async function executeBet() {
+        if (selectedNumbers.length !== 10) {
+            alert("You must pick exactly 10 numbers!");
+            return;
+        }
+
+        const betAmount = parseFloat(document.getElementById('bet-amount').value);
+        const statusDisplay = document.getElementById('status-display');
+        resetGridVisuals();
+
+        try {
+            const res = await fetch(`${serverUrl}/api/play`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ phone, chosenNumbers: selectedNumbers, betAmount })
+            });
+            const data = await res.json();
+
+            if (data.error) {
+                statusDisplay.innerText = "Error: " + data.error;
+                return;
+            }
+
+            // Animate game draws over the client matrix elements
+            const cells = document.querySelectorAll('.cell');
+            cells.forEach((cell, idx) => {
+                const num = idx + 1;
+                if (data.drawnNumbers.includes(num)) {
+                    if (selectedNumbers.includes(num)) {
+                        cell.classList.add('hit');
+                    } else {
+                        cell.classList.add('miss');
+                    }
+                }
+            });
+
+            document.getElementById('balance-display').innerText = `ETB ${data.newBalance.toFixed(2)}`;
+            statusDisplay.innerText = `Matched: ${data.hitCount} numbers! Payout: ETB ${data.payout.toFixed(2)}`;
+
+        } catch (err) {
+            statusDisplay.innerText = "Connection lost to gaming engine daemon server.";
+        }
+    }
+
+    async function triggerDeposit() {
+        const amount = parseFloat(document.getElementById('deposit-amount').value);
+        const provider = document.getElementById('payment-provider').value;
+        if (!amount || amount <= 0) return alert("Define valid transfer volume value");
+
+        try {
+            const res = await fetch(`${serverUrl}/api/payment/deposit`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ phone, amount, provider })
+            });
+            const data = await res.json();
+            
+            // Simulating user shifting out into direct API interaction link environment
+            alert(`Redirecting player seamlessly to official provider environment gateway.\n\nGateway URL: ${data.gatewayUrl}\nSigned Ref hash: ${data.signature}`);
+            
+            // Simulate the successful banking callback execution locally via webhook 
+            await fetch(`${serverUrl}/api/payment/webhook`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ outTradeNo: data.reference, tradeNo: "MOCK_BANK_REF_999", totalAmount: amount, status: "SUCCESS" })
+            });
+
+            // Update client interface views
+            const userRes = await fetch(`${serverUrl}/api/user/${phone}`);
+            const userData = await userRes.json();
+            document.getElementById('balance-display').innerText = `ETB ${userData.balance.toFixed(2)}`;
+            document.getElementById('status-display').innerText = "Wallet loaded successfully!";
+        } catch (e) {
+            alert("Payment pipeline failed.");
+        }
+    }
+</script>
+</body>
+</html>
